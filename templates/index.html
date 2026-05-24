@@ -1,0 +1,1191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chart Engine</title>
+<script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  /* Anthropic palette */
+  :root {
+    --coral:       #D97757;
+    --coral-dark:  #c4623d;
+    --coral-light: #f5e6df;
+    --bg:          #FAF9F7;
+    --bg-panel:    #F4F2EE;
+    --bg-input:    #FFFFFF;
+    --border:      #E8E4DE;
+    --border-mid:  #D5CFC6;
+    --text:        #1A1714;
+    --text-mid:    #6B6560;
+    --text-light:  #9C9690;
+    --accent:      #D97757;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ── top bar ── */
+  #topbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 20px;
+    height: 48px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  #topbar h1 {
+    font-size: 13px; font-weight: 600; color: var(--text);
+    letter-spacing: -0.01em; margin-right: 8px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  #topbar h1 .logo-dot {
+    width: 18px; height: 18px;
+    background: var(--coral);
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  .folder-row { display: flex; align-items: center; gap: 6px; flex: 1; }
+  #folder-input {
+    flex: 1; max-width: 360px;
+    background: var(--bg-input); border: 1px solid var(--border);
+    border-radius: 6px; color: var(--text);
+    padding: 5px 10px; font-size: 12px;
+    transition: border-color 0.15s;
+  }
+  #folder-input:focus { outline: none; border-color: var(--coral); box-shadow: 0 0 0 2px var(--coral-light); }
+  #folder-input::placeholder { color: var(--text-light); }
+
+  .btn {
+    padding: 5px 14px; border-radius: 6px; border: none;
+    font-size: 12px; font-weight: 500; cursor: pointer;
+    transition: all 0.15s; white-space: nowrap;
+  }
+  .btn-ghost {
+    background: var(--bg-panel); color: var(--text-mid);
+    border: 1px solid var(--border);
+  }
+  .btn-ghost:hover { background: var(--border); color: var(--text); }
+  .btn-primary { background: var(--coral); color: #fff; border: 1px solid transparent; }
+  .btn-primary:hover { background: var(--coral-dark); }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* ── main layout ── */
+  #main {
+    display: flex;
+    flex: 1;
+    overflow: hidden;
+  }
+
+  /* ── left panel ── */
+  #left {
+    width: 240px;
+    min-width: 180px;
+    background: var(--bg-panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .panel-section {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .panel-label {
+    font-size: 10px; font-weight: 600; color: var(--text-light);
+    text-transform: uppercase; letter-spacing: 0.08em;
+    margin-bottom: 8px;
+  }
+
+  #file-list {
+    flex: 1; overflow-y: auto;
+    padding: 4px 0;
+  }
+  .file-item {
+    padding: 7px 14px; font-size: 12px; color: var(--text-mid);
+    cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: background 0.1s, color 0.1s;
+    border-radius: 0;
+  }
+  .file-item:hover { background: var(--border); color: var(--text); }
+  .file-item.active {
+    background: var(--coral-light); color: var(--coral-dark);
+    font-weight: 500;
+  }
+
+  .file-meta {
+    padding: 8px 14px; font-size: 11px; color: var(--text-light);
+    border-top: 1px solid var(--border);
+    line-height: 1.5;
+  }
+
+  /* ── chart area ── */
+  #center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--bg);
+  }
+
+  #chart-container {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 32px;
+    position: relative;
+  }
+
+  #chart {
+    width: 100%;
+    max-width: 920px;
+    background: #EFEFEF;
+    border-radius: 6px;
+    box-shadow: 0 2px 12px rgba(0,0,0,0.08), 0 0 0 1px var(--border);
+    min-height: 420px;
+  }
+
+  #empty-state {
+    text-align: center;
+    color: var(--text-light);
+  }
+  #empty-state .big {
+    font-size: 36px; margin-bottom: 14px;
+    color: var(--border-mid);
+  }
+  #empty-state p { font-size: 13px; line-height: 1.7; color: var(--text-light); }
+  #empty-state strong { color: var(--coral); font-weight: 500; }
+
+  /* ── prompt bar ── */
+  #prompt-bar {
+    padding: 12px 20px;
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+    display: flex;
+    gap: 8px;
+    align-items: flex-end;
+    flex-shrink: 0;
+  }
+  #prompt-input {
+    flex: 1;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    padding: 9px 14px;
+    font-size: 13px;
+    resize: none;
+    font-family: inherit;
+    line-height: 1.5;
+    transition: border-color 0.15s;
+  }
+  #prompt-input:focus {
+    outline: none; border-color: var(--coral);
+    box-shadow: 0 0 0 3px var(--coral-light);
+  }
+  #prompt-input::placeholder { color: var(--text-light); }
+  #generate-btn { padding: 9px 20px; font-size: 13px; }
+
+  /* ── right panel ── */
+  #right {
+    width: 236px;
+    min-width: 200px;
+    background: var(--bg-panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .control-group { padding: 14px; border-bottom: 1px solid var(--border); }
+  .control-group > .panel-label { margin-bottom: 10px; }
+  .control-group input[type="text"],
+  .control-group input[type="number"],
+  .control-group textarea {
+    width: 100%;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--text);
+    padding: 6px 9px;
+    font-size: 12px;
+    font-family: inherit;
+    transition: border-color 0.15s;
+  }
+  .control-group input:focus,
+  .control-group textarea:focus {
+    outline: none; border-color: var(--coral);
+    box-shadow: 0 0 0 2px var(--coral-light);
+  }
+
+  .control-row {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
+  }
+  .control-row label { margin: 0; flex: 1; font-size: 11px; color: var(--text-mid); }
+  .control-row input[type="range"] { flex: 2; accent-color: var(--coral); }
+  .control-row .val { font-size: 11px; color: var(--text-light); min-width: 28px; text-align: right; }
+
+  .color-row {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
+  }
+  .color-row label { flex: 1; font-size: 11px; color: var(--text-mid); }
+  .color-row input[type="color"] {
+    width: 32px; height: 24px;
+    border: 1px solid var(--border);
+    border-radius: 4px; background: none; cursor: pointer; padding: 1px;
+  }
+
+  #modify-input {
+    width: 100%;
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    color: var(--text);
+    padding: 7px 9px;
+    font-size: 12px;
+    font-family: inherit;
+    resize: none;
+    margin-bottom: 8px;
+    transition: border-color 0.15s;
+  }
+  #modify-input:focus {
+    outline: none; border-color: var(--coral);
+    box-shadow: 0 0 0 2px var(--coral-light);
+  }
+  #modify-input::placeholder { color: var(--text-light); }
+  #modify-btn { width: 100%; font-size: 12px; }
+
+  /* ── loading overlay ── */
+  #loading {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: rgba(250,249,247,0.75);
+    align-items: center;
+    justify-content: center;
+    z-index: 10;
+    border-radius: 6px;
+    backdrop-filter: blur(2px);
+  }
+  #loading.visible { display: flex; }
+  .spinner {
+    width: 32px; height: 32px;
+    border: 2.5px solid var(--border);
+    border-top-color: var(--coral);
+    border-radius: 50%;
+    animation: spin 0.75s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── status bar ── */
+  #statusbar {
+    padding: 4px 20px;
+    font-size: 11px; color: var(--text-light);
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  #statusbar.error { color: #b94c2a; }
+  #statusbar.ok { color: #3a7a52; }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-mid); border-radius: 3px; }
+
+  /* ── folder browser popover ── */
+  #folder-browser {
+    display: none;
+    position: absolute;
+    top: 48px; left: 80px;
+    width: 380px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-mid);
+    border-radius: 8px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.12);
+    z-index: 100;
+    overflow: hidden;
+  }
+  #folder-browser.open { display: block; }
+  #fb-header {
+    padding: 10px 14px;
+    background: var(--bg-panel);
+    border-bottom: 1px solid var(--border);
+    font-size: 11px; color: var(--text-mid);
+    display: flex; align-items: center; gap: 8px;
+  }
+  #fb-path {
+    flex: 1; font-size: 11px; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    direction: rtl; text-align: left;
+  }
+  #fb-list {
+    max-height: 260px; overflow-y: auto;
+    padding: 4px 0;
+  }
+  .fb-item {
+    padding: 7px 14px; font-size: 12px; color: var(--text-mid);
+    cursor: pointer; display: flex; align-items: center; gap: 8px;
+    transition: background 0.1s;
+  }
+  .fb-item:hover { background: var(--bg-panel); color: var(--text); }
+  .fb-item .fb-icon { font-size: 13px; flex-shrink: 0; }
+  #fb-footer {
+    padding: 10px 14px;
+    border-top: 1px solid var(--border);
+    display: flex; justify-content: flex-end; gap: 8px;
+  }
+
+  /* ── left panel split ── */
+  #left {
+    display: flex;
+    flex-direction: column;
+  }
+  #left-top {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-bottom: 1px solid var(--border);
+  }
+  #left-bottom {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  #chart-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 0;
+  }
+  .chart-item {
+    padding: 7px 14px;
+    cursor: pointer;
+    transition: background 0.1s;
+    border-bottom: 1px solid transparent;
+  }
+  .chart-item:hover { background: var(--border); }
+  .chart-item.active { background: var(--coral-light); }
+  .chart-item-title {
+    font-size: 12px;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 500;
+  }
+  .chart-item-meta {
+    font-size: 10px;
+    color: var(--text-light);
+    margin-top: 2px;
+  }
+  .chart-item-delete {
+    float: right;
+    font-size: 11px;
+    color: var(--text-light);
+    cursor: pointer;
+    padding: 0 2px;
+    line-height: 1;
+    margin-top: 1px;
+  }
+  .chart-item-delete:hover { color: #b94c2a; }
+  #charts-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px 6px;
+    border-top: 1px solid var(--border);
+  }
+</style>
+</head>
+<body>
+
+<!-- folder browser popover -->
+<div id="folder-browser">
+  <div id="fb-header">
+    <button class="btn btn-ghost" id="fb-up" onclick="fbNavigate('up')" style="padding:3px 8px;font-size:11px;">↑ Up</button>
+    <span id="fb-path">/</span>
+  </div>
+  <div id="fb-list"></div>
+  <div id="fb-footer">
+    <button class="btn btn-ghost" onclick="closeFolderBrowser()">Cancel</button>
+    <button class="btn btn-primary" onclick="fbSelect()">Select this folder</button>
+  </div>
+</div>
+
+<!-- top bar -->
+<div id="topbar">
+  <h1><span class="logo-dot"></span>Chart Engine</h1>
+  <div class="folder-row">
+    <input id="folder-input" type="text" placeholder="Data folder path…" value=""
+      onkeydown="if(event.key==='Enter') loadFolder()">
+    <button class="btn btn-ghost" onclick="browseFolder()" title="Browse">&#128193;</button>
+    <button class="btn btn-ghost" onclick="loadFolder()">Load</button>
+  </div>
+  <button class="btn btn-ghost" onclick="exportPNG()">Export PNG</button>
+  <button class="btn btn-ghost" onclick="saveSpec()">Save JSON</button>
+</div>
+
+<!-- main -->
+<div id="main">
+
+  <!-- left: file list + chart list -->
+  <div id="left">
+    <!-- top: data files -->
+    <div id="left-top">
+      <div class="panel-section">
+        <div class="panel-label">Data files</div>
+      </div>
+      <div id="file-list">
+        <div style="padding:16px 14px;font-size:12px;color:var(--text-light);">Load a folder to see files</div>
+      </div>
+      <div id="file-meta" class="file-meta"></div>
+    </div>
+
+    <!-- bottom: saved charts -->
+    <div id="left-bottom">
+      <div id="charts-header">
+        <div class="panel-label" style="margin:0;">Charts</div>
+        <span style="font-size:10px;color:var(--text-light);cursor:pointer;" onclick="saveCurrentChart()">+ Save</span>
+      </div>
+      <div id="chart-list">
+        <div style="padding:10px 14px;font-size:12px;color:var(--text-light);">No saved charts yet</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- center: chart -->
+  <div id="center">
+    <div id="chart-container">
+      <div id="loading"><div class="spinner"></div></div>
+      <div id="empty-state">
+        <div class="big">◇</div>
+        <p>Point at a data folder, pick a file,<br>then describe your chart below.<br><br>
+        <strong>Enter</strong> to generate &nbsp;·&nbsp; <strong>Shift+Enter</strong> for new line</p>
+      </div>
+      <div id="chart" style="display:none;"></div>
+    </div>
+
+    <!-- prompt bar -->
+    <div id="prompt-bar">
+      <textarea id="prompt-input" rows="2"
+        placeholder="Describe what you want to show… e.g. 'How did loan complexity change between 2012 and 2017?' or 'Which logs are most complex at full coverage?'"
+        onkeydown="handlePromptKey(event)"></textarea>
+      <button class="btn btn-primary" id="generate-btn" onclick="generate()">Generate ↵</button>
+    </div>
+  </div>
+
+  <!-- right: tinkering panel -->
+  <div id="right">
+
+    <div class="control-group">
+      <div class="panel-label">Title</div>
+      <input type="text" id="ctrl-title" placeholder="Chart title…" oninput="updateTitle()">
+    </div>
+
+    <div class="control-group">
+      <div class="panel-label">Typography</div>
+      <div class="control-row">
+        <label>Title size</label>
+        <input type="range" id="ctrl-title-size" min="12" max="32" value="20" oninput="updateFontSize('title', this.value)">
+        <span class="val" id="val-title-size">20</span>
+      </div>
+      <div class="control-row">
+        <label>Body size</label>
+        <input type="range" id="ctrl-body-size" min="8" max="18" value="13" oninput="updateFontSize('body', this.value)">
+        <span class="val" id="val-body-size">13</span>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <div class="panel-label">Colors</div>
+      <div class="color-row">
+        <label>Background</label>
+        <input type="color" id="ctrl-bg" value="#efefef" oninput="updateBg(this.value)">
+      </div>
+      <div id="trace-colors"></div>
+    </div>
+
+    <div class="control-group">
+      <div class="panel-label">Margins</div>
+      <div class="control-row">
+        <label>Left</label>
+        <input type="range" id="ctrl-ml" min="20" max="160" value="70" oninput="updateMargin('l', this.value)">
+        <span class="val" id="val-ml">70</span>
+      </div>
+      <div class="control-row">
+        <label>Right</label>
+        <input type="range" id="ctrl-mr" min="20" max="160" value="40" oninput="updateMargin('r', this.value)">
+        <span class="val" id="val-mr">40</span>
+      </div>
+      <div class="control-row">
+        <label>Top</label>
+        <input type="range" id="ctrl-mt" min="20" max="180" value="100" oninput="updateMargin('t', this.value)">
+        <span class="val" id="val-mt">100</span>
+      </div>
+      <div class="control-row">
+        <label>Bottom</label>
+        <input type="range" id="ctrl-mb" min="20" max="160" value="70" oninput="updateMargin('b', this.value)">
+        <span class="val" id="val-mb">70</span>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <div class="panel-label">Ask Claude to change</div>
+      <textarea id="modify-input" rows="3"
+        placeholder="e.g. 'add a dashed median line at x=115' or 'switch to a bar chart'"
+        onkeydown="handleModifyKey(event)"></textarea>
+      <button class="btn btn-primary" id="modify-btn" onclick="modify()">Apply change</button>
+    </div>
+
+  </div>
+</div>
+
+<!-- status bar -->
+<div id="statusbar">Ready</div>
+
+<script>
+let currentSpec = null;
+let currentFolder = '';
+let currentFile = '';
+let _panBounds = null;   // {x: [min, max], y: [min, max]} — set on each render
+
+// ── undo / redo ───────────────────────────────────────────────────────────
+let specHistory = [];
+let historyIndex = -1;
+let _applyingHistory = false;
+const MAX_HISTORY = 50;
+
+function pushHistory(spec) {
+  if (_applyingHistory) return;
+  const snapshot = JSON.parse(JSON.stringify(spec));
+  specHistory = specHistory.slice(0, historyIndex + 1);
+  specHistory.push(snapshot);
+  if (specHistory.length > MAX_HISTORY) { specHistory.shift(); }
+  historyIndex = specHistory.length - 1;
+}
+
+function undo() {
+  if (historyIndex <= 0) { setStatus('Nothing to undo'); return; }
+  historyIndex--;
+  _applyingHistory = true;
+  renderChart(JSON.parse(JSON.stringify(specHistory[historyIndex])));
+  _applyingHistory = false;
+  setStatus('Undo ↩');
+}
+
+function redo() {
+  if (historyIndex >= specHistory.length - 1) { setStatus('Nothing to redo'); return; }
+  historyIndex++;
+  _applyingHistory = true;
+  renderChart(JSON.parse(JSON.stringify(specHistory[historyIndex])));
+  _applyingHistory = false;
+  setStatus('Redo ↪');
+}
+
+document.addEventListener('keydown', function(e) {
+  const mod = e.metaKey || e.ctrlKey;
+  if (!mod) return;
+  if (e.key === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
+  if (e.key === 'y' || (e.key === 'z' && e.shiftKey)) { e.preventDefault(); redo(); }
+});
+
+// ── folder / file loading ────────────────────────────────────────────────
+
+// ── native folder picker ─────────────────────────────────────────────────
+
+let _browsing = false;
+async function browseFolder() {
+  if (_browsing) return;
+  _browsing = true;
+  setStatus('Opening folder picker…');
+  try {
+    const res = await fetch('/api/browse');
+    const data = await res.json();
+    if (data.folder) {
+      document.getElementById('folder-input').value = data.folder;
+      await loadFolder();
+    } else {
+      setStatus('No folder selected');
+    }
+  } finally {
+    _browsing = false;
+  }
+}
+
+// ── inline folder browser (fallback) ─────────────────────────────────────
+
+let _fbCurrentPath = '';
+
+async function openFolderBrowser() {
+  const startPath = document.getElementById('folder-input').value.trim() || '~';
+  await fbNavigateTo(startPath);
+  document.getElementById('folder-browser').classList.add('open');
+}
+
+function closeFolderBrowser() {
+  document.getElementById('folder-browser').classList.remove('open');
+}
+
+async function fbNavigate(dir) {
+  if (dir === 'up') {
+    const res = await fetch(`/api/ls?path=${encodeURIComponent(_fbCurrentPath)}`);
+    const data = await res.json();
+    if (data.parent) await fbNavigateTo(data.parent);
+  }
+}
+
+async function fbNavigateTo(path) {
+  const res = await fetch(`/api/ls?path=${encodeURIComponent(path)}`);
+  const data = await res.json();
+  if (data.error) { setStatus(data.error, 'error'); return; }
+  _fbCurrentPath = data.path;
+  document.getElementById('fb-path').textContent = data.path;
+  document.getElementById('fb-up').disabled = !data.parent;
+  const list = document.getElementById('fb-list');
+  if (!data.dirs.length) {
+    list.innerHTML = '<div style="padding:12px 14px;font-size:12px;color:var(--text-light);">No subfolders</div>';
+    return;
+  }
+  list.innerHTML = data.dirs.map(d =>
+    `<div class="fb-item" onclick="fbNavigateTo('${(_fbCurrentPath + '/' + d).replace(/\/\//g,'/')}')">
+      <span class="fb-icon">📁</span>${d}
+    </div>`
+  ).join('');
+}
+
+async function fbSelect() {
+  document.getElementById('folder-input').value = _fbCurrentPath;
+  closeFolderBrowser();
+  await loadFolder();
+}
+
+// close on outside click
+document.addEventListener('click', function(e) {
+  const browser = document.getElementById('folder-browser');
+  if (browser.classList.contains('open') && !browser.contains(e.target) &&
+      !e.target.closest('[onclick="openFolderBrowser()"]')) {
+    closeFolderBrowser();
+  }
+});
+
+async function loadFolder() {
+  const folder = document.getElementById('folder-input').value.trim();
+  if (!folder) return;
+  const res = await fetch(`/api/files?folder=${encodeURIComponent(folder)}`);
+  const data = await res.json();
+  if (data.error) { setStatus(data.error, 'error'); return; }
+  currentFolder = data.folder;
+  currentFile = '';
+  renderFileList(data.files);
+  setStatus(`Loaded ${data.files.length} file(s) from ${data.folder}`);
+  persist();
+}
+
+function renderFileList(files) {
+  const el = document.getElementById('file-list');
+  if (!files.length) {
+    el.innerHTML = '<div style="padding:16px 14px;font-size:12px;color:var(--text-light);">No data files found</div>';
+    return;
+  }
+  el.innerHTML = files.map(f => {
+    const div = document.createElement('div');
+    div.className = 'file-item';
+    div.textContent = f;
+    div.addEventListener('click', () => selectFile(f));
+    return div.outerHTML;
+  }).join('');
+  // re-attach listeners (outerHTML loses them)
+  el.querySelectorAll('.file-item').forEach(item => {
+    item.addEventListener('click', () => selectFile(item.textContent));
+  });
+}
+
+async function selectFile(filename) {
+  currentFile = filename;
+  document.querySelectorAll('.file-item').forEach(el => {
+    el.classList.toggle('active', el.textContent === filename);
+  });
+  const res = await fetch(`/api/preview?folder=${encodeURIComponent(currentFolder)}&file=${encodeURIComponent(filename)}`);
+  const data = await res.json();
+  if (data.error) { setStatus(data.error, 'error'); return; }
+  document.getElementById('file-meta').textContent =
+    `${data.rows.toLocaleString()} rows · ${data.columns.length} cols: ${data.columns.join(', ')}`;
+  setStatus(`Selected: ${filename} (${data.rows.toLocaleString()} rows)`);
+  persist();
+}
+
+// ── generation ───────────────────────────────────────────────────────────
+
+async function generate() {
+  const description = document.getElementById('prompt-input').value.trim();
+  if (!description) return;
+  activeChartId = null;   // new generation = new chart slot, don't overwrite the old one
+  setLoading(true);
+  setStatus('Generating…');
+
+  try {
+    const res = await fetch('/api/generate', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        description,
+        folder: currentFolder,
+        file:   currentFile,
+      }),
+    });
+    const data = await res.json();
+    if (data.error) { setStatus(data.error, 'error'); return; }
+    renderChart(data.spec);
+    setStatus('Generated ✓', 'ok');
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function modify() {
+  const instruction = document.getElementById('modify-input').value.trim();
+  if (!instruction || !currentSpec) return;
+  setLoading(true);
+  setStatus('Applying change…');
+
+  try {
+    const res = await fetch('/api/modify', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ instruction, spec: currentSpec }),
+    });
+    const data = await res.json();
+    if (data.error) { setStatus(data.error, 'error'); return; }
+    renderChart(data.spec);
+    document.getElementById('modify-input').value = '';
+    setStatus('Updated ✓', 'ok');
+  } finally {
+    setLoading(false);
+  }
+}
+
+// ── chart rendering ──────────────────────────────────────────────────────
+
+function renderChart(spec) {
+  currentSpec = spec;
+  pushHistory(spec);
+  persist();
+  saveCurrentChart(true);
+  document.getElementById('empty-state').style.display = 'none';
+  const el = document.getElementById('chart');
+  el.style.display = 'block';
+
+  const config = {
+    responsive:      true,
+    displayModeBar:  true,
+    scrollZoom:      true,
+    modeBarButtonsToRemove: ['select2d','lasso2d','autoScale2d','zoom2d'],
+    toImageButtonOptions: { format: 'png', scale: 2 },
+    editable: true,
+    edits: {
+      annotationPosition: true,
+      annotationTail:     true,
+      titleText:          true,
+    },
+  };
+
+  const specLayout = spec.layout || {};
+  const layout = {
+    ...specLayout,
+    dragmode: 'pan',
+    xaxis: { ...specLayout.xaxis, autorange: true },
+    yaxis: { ...specLayout.yaxis, autorange: true, rangemode: 'tozero' },
+  };
+  Plotly.react(el, spec.data || [], layout, config);
+
+  // capture full data range right after render for pan clamping
+  const fl = el._fullLayout;
+  if (fl?.xaxis?.range && fl?.yaxis?.range) {
+    _panBounds = {
+      x: fl.xaxis.range.slice(),
+      y: [0, fl.yaxis.range[1]],
+    };
+  }
+
+  // double-click zoom-in via mousedown timing (Plotly uses mousedown internally, not dblclick)
+  el._mousedownHandler && el.removeEventListener('mousedown', el._mousedownHandler);
+  let _lastDown = 0;
+  el._mousedownHandler = function() {
+    const now = Date.now();
+    const gap = now - _lastDown;
+    _lastDown = now;
+    if (gap < 350 && gap > 30) {
+      // fire after Plotly's own double-click reset so our zoom wins
+      setTimeout(() => {
+        const la = el._fullLayout;
+        if (!la?.xaxis?.range) return;
+        const [x0, x1] = la.xaxis.range;
+        const [y0, y1] = la.yaxis.range;
+        const xc = (x0 + x1) / 2, xh = (x1 - x0) / 4;
+        const yc = (y0 + y1) / 2, yh = (y1 - y0) / 4;
+        Plotly.relayout(el, {
+          'xaxis.range': [xc - xh, xc + xh],
+          'yaxis.range': [Math.max(0, yc - yh), yc + yh],
+        });
+      }, 150);
+    }
+  };
+  el.addEventListener('mousedown', el._mousedownHandler);
+
+  // capture drag events so moved positions persist
+  el.removeAllListeners('plotly_relayout');
+  el.on('plotly_relayout', function(eventData) {
+    if (!currentSpec) return;
+
+    // clamp both axes to initial data bounds when panning
+    if (_panBounds) {
+      const updates = {};
+      const x0 = eventData['xaxis.range[0]'], x1 = eventData['xaxis.range[1]'];
+      const y0 = eventData['yaxis.range[0]'];
+      if (x0 !== undefined && x0 < _panBounds.x[0]) updates['xaxis.range[0]'] = _panBounds.x[0];
+      if (x1 !== undefined && x1 > _panBounds.x[1]) updates['xaxis.range[1]'] = _panBounds.x[1];
+      if (y0 !== undefined && y0 < _panBounds.y[0]) updates['yaxis.range[0]'] = _panBounds.y[0];
+      if (Object.keys(updates).length) { Plotly.relayout(el, updates); return; }
+    }
+
+    let changed = false;
+
+    // annotation drags: keys like "annotations[0].x", "annotations[0].y"
+    const annRe = /^annotations\[(\d+)\]\.(x|y)$/;
+    for (const key in eventData) {
+      const m = key.match(annRe);
+      if (m) {
+        const idx = parseInt(m[1]);
+        const prop = m[2];
+        if (currentSpec.layout.annotations?.[idx] != null) {
+          currentSpec.layout.annotations[idx][prop] = eventData[key];
+          changed = true;
+        }
+      }
+    }
+
+    // title drags
+    if ('title.x' in eventData) {
+      currentSpec.layout.title = currentSpec.layout.title || {};
+      currentSpec.layout.title.x = eventData['title.x'];
+      changed = true;
+    }
+
+    if (changed) { pushHistory(currentSpec); persist(); }
+  });
+
+  // sync controls to current spec
+  syncControls(spec);
+}
+
+function syncControls(spec) {
+  const layout = spec.layout || {};
+
+  // title
+  const rawTitle = (layout.title?.text || '').replace(/<[^>]+>/g, '');
+  const firstLine = rawTitle.split('<br>')[0];
+  document.getElementById('ctrl-title').value = firstLine;
+
+  // title font size
+  const tSize = layout.title?.font?.size || 20;
+  document.getElementById('ctrl-title-size').value = tSize;
+  document.getElementById('val-title-size').textContent = tSize;
+
+  // body font size
+  const bSize = layout.font?.size || 13;
+  document.getElementById('ctrl-body-size').value = bSize;
+  document.getElementById('val-body-size').textContent = bSize;
+
+  // background
+  const bg = layout.paper_bgcolor || '#efefef';
+  document.getElementById('ctrl-bg').value = bg.length === 7 ? bg : '#efefef';
+
+  // margins
+  const m = layout.margin || {};
+  ['l','r','t','b'].forEach(side => {
+    const val = m[side] ?? (side === 'l' ? 70 : side === 'r' ? 40 : side === 't' ? 100 : 70);
+    document.getElementById(`ctrl-m${side}`).value = val;
+    document.getElementById(`val-m${side}`).textContent = val;
+  });
+
+  // trace color swatches
+  renderTraceColors(spec.data || []);
+}
+
+function renderTraceColors(traces) {
+  const container = document.getElementById('trace-colors');
+  container.innerHTML = traces.map((t, i) => {
+    const color = t.marker?.color || t.line?.color || '#2d4a3e';
+    const hexColor = typeof color === 'string' && color.startsWith('#') ? color : '#2d4a3e';
+    const name = t.name || `Series ${i+1}`;
+    return `<div class="color-row">
+      <label>${name}</label>
+      <input type="color" value="${hexColor}" oninput="updateTraceColor(${i}, this.value)">
+    </div>`;
+  }).join('');
+}
+
+// ── direct controls (no LLM) ─────────────────────────────────────────────
+
+function updateTitle() {
+  if (!currentSpec) return;
+  const val = document.getElementById('ctrl-title').value;
+  Plotly.relayout('chart', { 'title.text': `<b>${val}</b>` });
+  currentSpec.layout = currentSpec.layout || {};
+  currentSpec.layout.title = currentSpec.layout.title || {};
+  currentSpec.layout.title.text = `<b>${val}</b>`;
+}
+
+function updateFontSize(type, val) {
+  if (!currentSpec) return;
+  val = parseInt(val);
+  if (type === 'title') {
+    document.getElementById('val-title-size').textContent = val;
+    Plotly.relayout('chart', { 'title.font.size': val });
+    currentSpec.layout.title = currentSpec.layout.title || {};
+    currentSpec.layout.title.font = { ...(currentSpec.layout.title.font || {}), size: val };
+  } else {
+    document.getElementById('val-body-size').textContent = val;
+    Plotly.relayout('chart', { 'font.size': val });
+    currentSpec.layout.font = { ...(currentSpec.layout.font || {}), size: val };
+  }
+}
+
+function updateBg(val) {
+  if (!currentSpec) return;
+  Plotly.relayout('chart', { 'paper_bgcolor': val, 'plot_bgcolor': val });
+  currentSpec.layout.paper_bgcolor = val;
+  currentSpec.layout.plot_bgcolor = val;
+}
+
+function updateTraceColor(index, val) {
+  if (!currentSpec) return;
+  const trace = currentSpec.data[index];
+  if (!trace) return;
+  Plotly.restyle('chart', { 'line.color': val, 'marker.color': val }, [index]);
+  if (trace.line) trace.line.color = val;
+  if (trace.marker) trace.marker.color = val;
+  else trace.marker = { color: val };
+}
+
+function updateMargin(side, val) {
+  if (!currentSpec) return;
+  val = parseInt(val);
+  document.getElementById(`val-m${side}`).textContent = val;
+  Plotly.relayout('chart', { [`margin.${side}`]: val });
+  currentSpec.layout.margin = currentSpec.layout.margin || {};
+  currentSpec.layout.margin[side] = val;
+}
+
+// ── export / save ────────────────────────────────────────────────────────
+
+function exportPNG() {
+  if (!currentSpec) return;
+  Plotly.downloadImage('chart', {
+    format:   'png',
+    scale:    2,
+    filename: 'chart',
+  });
+}
+
+function saveSpec() {
+  if (!currentSpec) return;
+  const blob = new Blob([JSON.stringify(currentSpec, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'chart.json';
+  a.click();
+}
+
+// ── keyboard shortcuts ────────────────────────────────────────────────────
+
+function handlePromptKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); generate(); }
+}
+function handleModifyKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); modify(); }
+}
+
+// ── helpers ───────────────────────────────────────────────────────────────
+
+function setLoading(on) {
+  document.getElementById('loading').classList.toggle('visible', on);
+  document.getElementById('generate-btn').disabled = on;
+  document.getElementById('modify-btn').disabled = on;
+}
+
+function setStatus(msg, type) {
+  const el = document.getElementById('statusbar');
+  el.textContent = msg;
+  el.className = type || '';
+}
+
+// ── saved charts ─────────────────────────────────────────────────────────
+
+let savedCharts = JSON.parse(localStorage.getItem('ce_charts') || '[]');
+let activeChartId = null;
+
+function saveCurrentChart(auto = false) {
+  if (!currentSpec) return;
+  const rawTitle = (currentSpec.layout?.title?.text || 'Untitled').replace(/<[^>]+>/g, '');
+  const title = rawTitle.split('<br>')[0].trim() || 'Untitled';
+
+  // if auto-saving, update existing entry for this chart rather than duplicating
+  if (auto && activeChartId) {
+    const idx = savedCharts.findIndex(c => c.id === activeChartId);
+    if (idx !== -1) {
+      savedCharts[idx].spec = currentSpec;
+      savedCharts[idx].title = title;
+      savedCharts[idx].folder = currentFolder;
+      savedCharts[idx].file = currentFile;
+      localStorage.setItem('ce_charts', JSON.stringify(savedCharts));
+      renderChartList();
+      return;
+    }
+  }
+
+  const id = auto && activeChartId ? activeChartId : Date.now().toString();
+  savedCharts.unshift({ id, title, spec: currentSpec, savedAt: new Date().toISOString(), folder: currentFolder, file: currentFile });
+  localStorage.setItem('ce_charts', JSON.stringify(savedCharts));
+  activeChartId = id;
+  renderChartList();
+  if (!auto) setStatus(`Saved: "${title}"`, 'ok');
+}
+
+function deleteChart(id, e) {
+  e.stopPropagation();
+  savedCharts = savedCharts.filter(c => c.id !== id);
+  localStorage.setItem('ce_charts', JSON.stringify(savedCharts));
+  if (activeChartId === id) activeChartId = null;
+  renderChartList();
+}
+
+async function loadSavedChart(id) {
+  const chart = savedCharts.find(c => c.id === id);
+  if (!chart) return;
+  activeChartId = id;
+  renderChart(chart.spec);
+
+  // restore folder + file if stored
+  if (chart.folder && chart.folder !== currentFolder) {
+    currentFolder = chart.folder;
+    document.getElementById('folder-input').value = chart.folder;
+    try {
+      const res = await fetch(`/api/files?folder=${encodeURIComponent(chart.folder)}`);
+      const data = await res.json();
+      if (!data.error) renderFileList(data.files);
+    } catch(e) {}
+  }
+  if (chart.file) {
+    currentFile = chart.file;
+    document.querySelectorAll('.file-item').forEach(el => {
+      el.classList.toggle('active', el.textContent === chart.file);
+    });
+    try {
+      const res = await fetch(`/api/preview?folder=${encodeURIComponent(currentFolder)}&file=${encodeURIComponent(chart.file)}`);
+      const data = await res.json();
+      if (!data.error)
+        document.getElementById('file-meta').textContent =
+          `${data.rows.toLocaleString()} rows · ${data.columns.length} cols: ${data.columns.join(', ')}`;
+    } catch(e) {}
+  }
+
+  renderChartList();
+  setStatus(`Loaded: "${chart.title}"`, 'ok');
+}
+
+function renderChartList() {
+  const el = document.getElementById('chart-list');
+  if (!savedCharts.length) {
+    el.innerHTML = '<div style="padding:10px 14px;font-size:12px;color:var(--text-light);">No saved charts yet</div>';
+    return;
+  }
+  el.innerHTML = savedCharts.map(c => {
+    const date = new Date(c.savedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const active = c.id === activeChartId ? ' active' : '';
+    return `<div class="chart-item${active}" onclick="loadSavedChart('${c.id}')">
+      <span class="chart-item-delete" onclick="deleteChart('${c.id}', event)">✕</span>
+      <div class="chart-item-title">${c.title}</div>
+      <div class="chart-item-meta">${date}</div>
+    </div>`;
+  }).join('');
+}
+
+// ── persistence ───────────────────────────────────────────────────────────
+
+function persist() {
+  localStorage.setItem('ce_folder', currentFolder);
+  localStorage.setItem('ce_file',   currentFile);
+  if (currentSpec) localStorage.setItem('ce_spec', JSON.stringify(currentSpec));
+  if (activeChartId) localStorage.setItem('ce_activeChart', activeChartId);
+}
+
+// ── init ──────────────────────────────────────────────────────────────────
+
+(async function init() {
+  const savedFolder = localStorage.getItem('ce_folder') || '';
+  const savedFile   = localStorage.getItem('ce_file')   || '';
+  const savedSpec   = localStorage.getItem('ce_spec');
+
+  // restore activeChartId before renderChart so auto-save updates rather than duplicates
+  activeChartId = localStorage.getItem('ce_activeChart') || null;
+
+  // render chart list
+  renderChartList();
+
+  // restore last chart immediately (no network needed)
+  if (savedSpec) {
+    try { renderChart(JSON.parse(savedSpec)); } catch(e) {}
+  }
+
+  // restore folder + file list
+  if (savedFolder) {
+    document.getElementById('folder-input').value = savedFolder;
+    try {
+      const res  = await fetch(`/api/files?folder=${encodeURIComponent(savedFolder)}`);
+      const data = await res.json();
+      if (!data.error) {
+        currentFolder = data.folder;
+        renderFileList(data.files);
+        // re-highlight active file
+        if (savedFile) {
+          currentFile = savedFile;
+          document.querySelectorAll('.file-item').forEach(el => {
+            el.classList.toggle('active', el.textContent === savedFile);
+          });
+          // restore file meta
+          const pr = await fetch(`/api/preview?folder=${encodeURIComponent(currentFolder)}&file=${encodeURIComponent(savedFile)}`);
+          const pd = await pr.json();
+          if (!pd.error) {
+            document.getElementById('file-meta').textContent =
+              `${pd.rows.toLocaleString()} rows · ${pd.columns.length} cols: ${pd.columns.join(', ')}`;
+          }
+        }
+        setStatus(`Restored: ${data.files.length} file(s) from ${data.folder}`);
+      }
+    } catch(e) {}
+  }
+})();
+</script>
+</body>
+</html>
